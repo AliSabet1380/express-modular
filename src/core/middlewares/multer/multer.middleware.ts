@@ -9,8 +9,10 @@ export interface MulterConfig {
   destination?: string;
   maxFileSize?: number; // in bytes
   allowedMimeTypes?: string[];
+  allowedExtensions?: string[]; // File extensions (e.g., ['.jpg', '.png'])
   fileNamePrefix?: string;
   preserveOriginalName?: boolean;
+  strictValidation?: boolean; // Validate both MIME type AND extension
 }
 
 export interface SharpConfig {
@@ -36,8 +38,10 @@ class MulterMiddleware {
     destination: "./storage",
     maxFileSize: 10 * 1024 * 1024, // 10MB
     allowedMimeTypes: ["image/jpeg", "image/png", "image/gif", "image/webp"],
+    allowedExtensions: [".jpg", ".jpeg", ".png", ".gif", ".webp"],
     fileNamePrefix: "",
     preserveOriginalName: false,
+    strictValidation: true, // Validate both MIME and extension by default
   };
 
   private defaultSharpConfig: SharpConfig = {
@@ -45,6 +49,27 @@ class MulterMiddleware {
     quality: 80,
     format: "webp",
     withoutEnlargement: true,
+  };
+
+  // Common file extension presets
+  private readonly extensionPresets = {
+    images: [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg"],
+    documents: [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"],
+    videos: [".mp4", ".avi", ".mov", ".wmv", ".flv", ".mkv", ".webm"],
+    audio: [".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac"],
+    archives: [".zip", ".rar", ".7z", ".tar", ".gz"],
+    all: [
+      ".jpg",
+      ".jpeg",
+      ".png",
+      ".gif",
+      ".webp",
+      ".pdf",
+      ".doc",
+      ".docx",
+      ".mp4",
+      ".mp3",
+    ],
   };
 
   constructor() {
@@ -93,23 +118,93 @@ class MulterMiddleware {
     });
   }
 
+  /**
+   * Validate file extension
+   * @private
+   */
+  private validateExtension(
+    filename: string,
+    allowedExtensions: string[]
+  ): boolean {
+    const ext = path.extname(filename).toLowerCase();
+    return allowedExtensions.some((allowed) => allowed.toLowerCase() === ext);
+  }
+
+  /**
+   * Create file filter with MIME type and extension validation
+   * @private
+   */
   private createFileFilter(
-    allowedMimeTypes?: string[]
+    config: MulterConfig
   ): (req: Request, file: Express.Multer.File, cb: FileFilterCallback) => void {
     return (req, file, cb) => {
-      const allowed =
-        allowedMimeTypes || this.defaultConfig.allowedMimeTypes || [];
+      const allowedMimeTypes =
+        config.allowedMimeTypes || this.defaultConfig.allowedMimeTypes || [];
+      const allowedExtensions =
+        config.allowedExtensions || this.defaultConfig.allowedExtensions || [];
+      const strictValidation =
+        config.strictValidation ?? this.defaultConfig.strictValidation;
 
-      if (allowed.length === 0 || allowed.includes(file.mimetype)) {
+      // Get file extension
+      const fileExt = path.extname(file.originalname).toLowerCase();
+
+      // Validate MIME type
+      const mimeTypeValid =
+        allowedMimeTypes.length === 0 ||
+        allowedMimeTypes.includes(file.mimetype);
+
+      // Validate extension
+      const extensionValid =
+        allowedExtensions.length === 0 ||
+        this.validateExtension(file.originalname, allowedExtensions);
+
+      // Strict validation: Both MIME type AND extension must match
+      if (strictValidation) {
+        if (!mimeTypeValid || !extensionValid) {
+          const errors: string[] = [];
+
+          if (!mimeTypeValid) {
+            errors.push(
+              `نوع فایل نامعتبر است. انواع مجاز: ${allowedMimeTypes.join(", ")}`
+            );
+          }
+
+          if (!extensionValid) {
+            errors.push(
+              `پسوند فایل نامعتبر است. پسوندهای مجاز: ${allowedExtensions.join(
+                ", "
+              )}`
+            );
+          }
+
+          return cb(new Error(errors.join(" | ")) as any);
+        }
+
         cb(null, true);
       } else {
-        cb(
-          new Error(
-            `Invalid file type. Allowed types: ${allowed.join(", ")}`
-          ) as any
-        );
+        // Loose validation: Either MIME type OR extension must match
+        if (mimeTypeValid || extensionValid) {
+          cb(null, true);
+        } else {
+          cb(
+            new Error(
+              `فایل نامعتبر است. انواع مجاز: ${allowedMimeTypes.join(
+                ", "
+              )} یا پسوندهای مجاز: ${allowedExtensions.join(", ")}`
+            ) as any
+          );
+        }
       }
     };
+  }
+
+  /**
+   * Get preset extensions for common file types
+   */
+  getExtensionPreset(
+    preset: "images" | "documents" | "videos" | "audio" | "archives" | "all"
+  ): string[] {
+    return [...this.extensionPresets[preset]];
   }
 
   private async optimizeImage(
@@ -186,7 +281,7 @@ class MulterMiddleware {
     const upload = multer({
       storage,
       limits: { fileSize: config.maxFileSize },
-      fileFilter: this.createFileFilter(config.allowedMimeTypes),
+      fileFilter: this.createFileFilter(config),
     }).single(fieldName);
 
     return async (req: Request, res: any, next: any) => {
@@ -251,7 +346,7 @@ class MulterMiddleware {
     const upload = multer({
       storage,
       limits: { fileSize: config.maxFileSize },
-      fileFilter: this.createFileFilter(config.allowedMimeTypes),
+      fileFilter: this.createFileFilter(config),
     }).array(fieldName, maxCount);
 
     return async (req: Request, res: any, next: any) => {
@@ -318,7 +413,7 @@ class MulterMiddleware {
     const upload = multer({
       storage,
       limits: { fileSize: config.maxFileSize },
-      fileFilter: this.createFileFilter(config.allowedMimeTypes),
+      fileFilter: this.createFileFilter(config),
     }).fields(fields);
 
     return async (req: Request, res: any, next: any) => {
