@@ -4,9 +4,6 @@ export { BaseService } from "@/core/base-service";
 // Database
 export { prisma } from "@/core/db";
 
-// Errors
-export { Errors } from "@/core/errors";
-
 // Middlewares
 export { globalErrorHandler } from "@/core/middlewares/error/global-error-handler";
 export { validate } from "@/core/middlewares/validate/request-validate";
