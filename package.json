@@ -4,8 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts",
+    "dev": "bun --watch src/server.ts",
+    "start": "bun src/server.ts",
     "db:push": "bun x prisma db push",
     "db:pull": "bun x prisma db pull",
     "db:generate": "bun x prisma generate"
