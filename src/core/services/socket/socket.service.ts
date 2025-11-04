@@ -1,5 +1,6 @@
 import type { Server as HTTPServer } from "http";
 import { Server, Socket } from "socket.io";
+import { SocketAuth, type SocketAuthConfig } from "./socket-auth";
 
 interface SocketUser {
   socketId: string;
@@ -13,6 +14,7 @@ class SocketService {
   private io: Server | null = null;
   private connectedUsers: Map<string, SocketUser> = new Map();
   private cleanupInterval: NodeJS.Timeout | null = null;
+  private socketAuth: SocketAuth | null = null;
   private readonly STALE_CONNECTION_TIMEOUT = 5 * 60 * 1000; // 5 minutes
   private readonly CLEANUP_INTERVAL = 60 * 1000; // 1 minute
 
@@ -25,7 +27,15 @@ class SocketService {
     return SocketService.instance;
   }
 
-  initialize(httpServer: HTTPServer): void {
+  /**
+   * Initialize Socket.IO server with optional authentication
+   * @param httpServer - HTTP server instance
+   * @param authConfig - Optional authentication configuration
+   */
+  initialize(
+    httpServer: HTTPServer,
+    authConfig?: Partial<SocketAuthConfig>
+  ): void {
     this.io = new Server(httpServer, {
       cors: {
         origin: process.env.CLIENT_URL || "*",
@@ -36,6 +46,28 @@ class SocketService {
       pingInterval: 25000,
     });
 
+    // Setup authentication if JWT_SECRET is provided
+    if (authConfig?.jwtSecret || process.env.JWT_SECRET) {
+      try {
+        this.socketAuth = new SocketAuth({
+          jwtSecret: authConfig?.jwtSecret || process.env.JWT_SECRET!,
+          enabled: authConfig?.enabled ?? true,
+          ...authConfig,
+        });
+
+        // Apply authentication middleware
+        this.io.use(this.socketAuth.createMiddleware());
+        console.log("✓ Socket.IO authentication enabled");
+      } catch (error) {
+        console.warn(
+          "⚠ Socket.IO authentication disabled:",
+          error instanceof Error ? error.message : error
+        );
+      }
+    } else {
+      console.warn("⚠ Socket.IO authentication disabled: JWT_SECRET not found");
+    }
+
     this.setupEventHandlers();
     this.startCleanupTask();
     console.log("✓ Socket.IO server initialized");
@@ -45,14 +77,26 @@ class SocketService {
     if (!this.io) return;
 
     this.io.on("connection", (socket: Socket) => {
-      console.log(`✓ Client connected: ${socket.id}`);
+      // Get authenticated user ID from socket.data (set by auth middleware)
+      const userId = socket.data.userId;
+
+      console.log(
+        `✓ Client connected: ${socket.id}${userId ? ` - User: ${userId}` : ""}`
+      );
 
       // Track connected user
       this.connectedUsers.set(socket.id, {
         socketId: socket.id,
+        userId: userId, // Auto-populated from JWT
         connectedAt: new Date(),
         lastPing: new Date(),
       });
+
+      // Auto-join user room if authenticated
+      if (userId) {
+        socket.join(`user:${userId}`);
+        console.log(`✓ User ${userId} auto-joined room on socket ${socket.id}`);
+      }
 
       // Update last ping on any activity
       socket.onAny(() => {
@@ -62,18 +106,15 @@ class SocketService {
         }
       });
 
-      // Handle user authentication/identification
-      socket.on("authenticate", (userId: string) => {
-        const user = this.connectedUsers.get(socket.id);
-        if (user) {
-          user.userId = userId;
-          socket.join(`user:${userId}`);
-          console.log(`✓ User ${userId} authenticated on socket ${socket.id}`);
-        }
-      });
-
-      // Handle joining rooms
+      // Handle joining rooms (with auth check)
       socket.on("join-room", (room: string) => {
+        if (!socket.data.userId) {
+          socket.emit("error", {
+            message: "برای پیوستن به اتاق باید احراز هویت شوید.",
+          });
+          return;
+        }
+
         socket.join(room);
         console.log(`✓ Socket ${socket.id} joined room: ${room}`);
       });
@@ -353,3 +394,4 @@ class SocketService {
 }
 
 export { SocketService };
+export { SocketAuth } from "./socket-auth";

@@ -12,8 +12,11 @@ const PORT = process.env.PORT || 4000;
 // Create HTTP server
 const httpServer = createServer(app);
 
-// Initialize Socket.IO
-SocketService.getInstance().initialize(httpServer);
+// Initialize Socket.IO with authentication
+SocketService.getInstance().initialize(httpServer, {
+  jwtSecret: process.env.JWT_SECRET,
+  enabled: true, // Set to false to disable auth
+});
 
 // Application Entry
 httpServer.listen(PORT, () => {
