@@ -29,6 +29,9 @@ async function gracefulShutdown(signal: string) {
     console.log("✓ HTTP server closed");
 
     try {
+      // Shutdown Socket.IO and cleanup
+      await SocketService.getInstance().shutdown();
+
       // Disconnect Prisma
       await prisma.$disconnect();
       console.log("✓ Database connection closed");
