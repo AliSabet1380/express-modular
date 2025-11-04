@@ -21,7 +21,8 @@
 
     "paths": {
       "@/*": ["./src/*"],
-      "@core/*": ["./src/core/*"]
+      "@core/*": ["./src/core/*"],
+      "@modules/*": ["./src/modules/*"]
     },
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
