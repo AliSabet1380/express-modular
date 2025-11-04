@@ -58,19 +58,6 @@ export class BaseService<TDelegate extends { [key: string]: any }> {
     }
   }
 
-  async delete<TWhere>(
-    where: TWhere
-  ): Promise<ReturnType<TDelegate["update"]>> {
-    try {
-      return await this.model.update({
-        where,
-        data: { deletedAt: new Date() },
-      });
-    } catch (err) {
-      throw formatPrismaError(err);
-    }
-  }
-
   async paginate<
     TArgs extends Parameters<TDelegate["findMany"]>[0] & {
       page?: number;
