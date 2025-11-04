@@ -1,4 +1,5 @@
 // 3rd-party lib
+import cors from "cors";
 import morgan from "morgan";
 import express, { json } from "express";
 
@@ -11,6 +12,7 @@ const app = express();
 
 // Global middlewares
 app.use(json());
+app.use(cors());
 app.use(morgan("dev"));
 
 // Routes
